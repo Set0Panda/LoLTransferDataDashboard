@@ -20,4 +20,4 @@ jobs:
           if git diff --cached --quiet; then echo "nothing new"; exit 0; fi
           git add data/radar.db
           git commit -m "New items"
-          git pull --rebase -X theirs origin main && git push
+          git pull --rebase --autostash -X theirs origin main && git push
