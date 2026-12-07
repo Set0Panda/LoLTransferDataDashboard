@@ -92,6 +92,17 @@ function expiredPurge(g,N,P,today){
   const live=gone.filter(r=>!done(r[3])).length;
   return live<=Math.max(3,Math.round(0.05*gone.length));
 }
+// Post-deadline registration: teams file next season's contracts and the sheet grows fast. Accept a jump when the sheet stamp
+// moved and the added rows are (almost) all live contracts with a future end date; anything else still needs a human.
+function freshSignings(g,N,P,today){
+  const key=(T,r)=>{const t=T[r[0]];return t&&t[0]===g?t[2]+'|'+r[1]:null};
+  const pk=new Set(P.GCD_ROWS.map(r=>key(P.GCD_TEAMS,r)).filter(Boolean));
+  const added=N.rows.filter(r=>{const k=key(N.teams,r);return k&&!pk.has(k)});
+  if(added.length<1)return false;
+  const y=+today.slice(0,4),live=e=>!!e&&(/^W\d{4}$/.test(e)?+e.slice(1)>=y:e>today);
+  const bad=added.filter(r=>!r[1]||!live(r[3])).length;
+  return bad<=Math.max(3,Math.round(0.1*added.length));
+}
 function checks(N,P){
   const e=[],w=[],ov=[];
   const regs=new Set(N.teams.map(t=>t[0]));for(const r of Object.keys(GIDS))if(!regs.has(r))e.push('region missing: '+r);
