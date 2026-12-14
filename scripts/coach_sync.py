@@ -147,7 +147,8 @@ def main():
     if DRY: print("coach_sync: --dry, not writing"); return
     open(OUT, "w", encoding="utf-8").write(body); print("coach_sync: wrote", OUT)
 
-try:
+if __name__ == "__main__":    # lineup_sync.py imports the helpers above
+  try:
     main()
-except Exception as e:      # never block the main refresh
+  except Exception as e:      # never block the main refresh
     print("coach_sync: unexpected error, keeping existing file:", repr(e))
