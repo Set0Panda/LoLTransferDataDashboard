@@ -48,6 +48,12 @@ jobs:
           LEAGUEPEDIA_USER: ${{ secrets.LEAGUEPEDIA_USER }}
           LEAGUEPEDIA_PASS: ${{ secrets.LEAGUEPEDIA_PASS }}
         run: python scripts/coach_sync.py
+      - name: Current lineups from Leaguepedia (skips without the bot secrets; never blocks the refresh)
+        continue-on-error: true
+        env:
+          LEAGUEPEDIA_USER: ${{ secrets.LEAGUEPEDIA_USER }}
+          LEAGUEPEDIA_PASS: ${{ secrets.LEAGUEPEDIA_PASS }}
+        run: python scripts/lineup_sync.py
       - run: python radar.py run
         env:
           ALLOW_BIG_CHANGE: ${{ inputs.force && '1' || '0' }}

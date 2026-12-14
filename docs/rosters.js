@@ -72,8 +72,36 @@
     coaches[canon[ti]].push({ name: c.name, role: "COACH", end: "", res: "", ti: canon[ti], ms: null, ext: true });
   });
 
+  // ---- full lineups (manual, then Leaguepedia's join/leave log) become confirmed moves ----
+  // EMEA's contract sheet sat untouched from September while teams announced and played new lineups, so the sheet alone shows them half empty.
+  const LINEUP = {};                                       // team index -> Map(handle -> role)
+  const liveOn = (ti, h) => byTeam[ti].concat(coaches[ti]).some(p => norm(p.name) === h && (p.ms == null || p.ms > NOW));
+  const sheetTeamOf = h => { const t = T.find(t => t.i === canon[t.i] && liveOn(t.i, h)); return t ? t.i : undefined; };
+  const prevTeam = (h, reg, ti) => { const st = sheetTeamOf(h); if (st !== undefined && st !== ti) return T[st].name;
+    const pr = (window.PLAYER_ROLES || {})[reg + "|" + h], fi = pr ? teamByName[norm(pr[1])] : undefined; return fi !== undefined && canon[fi] !== ti ? T[canon[fi]].name : ""; };
+  const ovNames = new Set((window.ROSTER_OVERRIDES || []).filter(o => o && o.to).map(o => norm(o.player || ""))), GEN = [];
+  (window.LINEUPS_MANUAL || []).forEach(L => {
+    const t0 = teamByName[norm(L.team)]; if (t0 === undefined) return; const ti = canon[t0], m = LINEUP[ti] = new Map();
+    (L.players || []).forEach(([name, role]) => {
+      const h = norm(name); m.set(h, role);
+      if (sheetTeamOf(h) === ti || ovNames.has(h)) return;                     // already on the sheet here, or a hand override says otherwise
+      GEN.push({ player: name, from: prevTeam(h, T[ti].reg, ti), to: T[ti].name, role, status: "confirmed", note: L.source, lineup: true });
+    });
+  });
+  const EL = window.EXT_LINEUPS || {}, lpCut = "2026-11-01";
+  (EL.rows || []).forEach(([team, name, role, since]) => {
+    const t0 = teamByName[norm(team)]; if (t0 === undefined || since < lpCut) return; const ti = canon[t0], h = norm(name);
+    if (LINEUP[ti] || sheetTeamOf(h) === ti || ovNames.has(h) || GEN.some(g => norm(g.player) === h)) return;
+    GEN.push({ player: name, from: prevTeam(h, T[ti].reg, ti), to: T[ti].name, role, status: "confirmed", note: "Leaguepedia roster, joined " + since });
+  });
+  (EL.left || []).forEach(([team, name, d]) => {
+    const t0 = teamByName[norm(team)]; if (t0 === undefined || d < "2026-11-16") return; const ti = canon[t0], h = norm(name);
+    if (!liveOn(ti, h) || (LINEUP[ti] && LINEUP[ti].has(h)) || ovNames.has(h) || GEN.some(g => norm(g.player) === h)) return;
+    GEN.push({ player: name, from: T[ti].name, status: "confirmed", note: "Left (Leaguepedia, " + d + ")" });
+  });
+
   // ---- overrides ----
-  const OV = (window.ROSTER_OVERRIDES || []).filter(o => o && o.player && (o.from || o.to));
+  const OV = (window.ROSTER_OVERRIDES || []).concat(GEN).filter(o => o && o.player && (o.from || o.to));
   const leaving = {}, incoming = T.map(() => []), rumorTags = T.map(() => []);
   OV.forEach(o => {
     const f = teamByName[norm(o.from || "")], to = teamByName[norm(o.to || "")];
@@ -366,7 +394,10 @@
 
   function card(t) {
     const rk = rankOf(t);
-    const seenB = new Set(), base = byTeam[t.i].filter(p => !leaving[t.i + "|" + norm(p.name)]).filter(p => { const k = p.role + "|" + norm(p.name); if (seenB.has(k)) return false; seenB.add(k); return true; });   // two sources listing the same coach must show once
+    const LU = LINEUP[t.i];
+    const seenB = new Set(), base = byTeam[t.i].filter(p => !leaving[t.i + "|" + norm(p.name)]).filter(p => { const k = p.role + "|" + norm(p.name); if (seenB.has(k)) return false; seenB.add(k); return true; })
+      .map(p => LU && LU.has(norm(p.name)) && LU.get(norm(p.name)) !== p.role ? Object.assign({}, p, { role: LU.get(norm(p.name)) }) : p);   // the announced role beats the sheet's
+    const benched = LU ? base.filter(p => STARTERS.includes(p.role) && !LU.has(norm(p.name)) && (p.ms == null || p.ms > NOW)) : [];   // two sources listing the same coach must show once
     const gone = byTeam[t.i].concat(coaches[t.i]).filter(p => leaving[t.i + "|" + norm(p.name)]);
     let projected = 0, set27 = 0, hasRumor = false, open = false;
     const nm = p => { const m = playerItems.get(t.i + "|" + norm(p.name)); if (m && m.length) hasRumor = true; const k = t.i + "|" + norm(p.name), aw = rumAway.get(k), ou = rumOut.get(k); if (aw || ou) hasRumor = true;
@@ -374,9 +405,9 @@
       return `<span class="pn" data-h="${esc(norm(p.name))}"><span class="pl">${esc(p.name)}</span>${p.ext ? '<sup title="Not from Riot\'s sheet (Leaguepedia or entered by hand)">*</sup>' : ""}${mark}${flag(m, m && m.length === 1 ? "mention" : "mentions", t.i, p.name)}</span>`; };
     const sts = [], cells = {};
     // once Riot's sheet lists a confirmed signing, the sheet row is the record: drop the "Confirmed" line so the player isn't shown twice
-    const onSheet = new Set(base.filter(p => p.ms == null || p.ms > NOW).map(p => norm(p.name)));
+    const onSheet = new Set(base.concat(coaches[t.i]).filter(p => p.ms == null || p.ms > NOW).map(p => norm(p.name)));
     const slots = STARTERS.map(role => {
-      const inRole = base.filter(p => p.role === role);
+      const inRole = base.filter(p => p.role === role && (!LU || LU.has(norm(p.name))));
       const signed = inRole.filter(p => p.ms != null && p.ms > cut);
       const expiring = inRole.filter(p => p.ms != null && p.ms <= cut);
       const live = expiring.filter(p => p.ms > NOW), ended = expiring.filter(p => p.ms <= NOW);      // live: under contract for the coming season but not beyond the next deadline
@@ -392,7 +423,9 @@
       const rest = signed.length ? expiring : ended;
       if (rest.length && !joins.length) main += `<div class="ex">${signed.length ? "also expiring" : "contract ended"}: ${rest.map(nm).join(", ")}</div>`;   // a confirmed signing settles the slot: no expiring list or rival rumours
       if (noDate.length && !joins.length) main += `<div class="ex">no end date: ${noDate.map(nm).join(", ")}</div>`;
-      if (!joins.length) main += capList(rumIn[t.i].filter(r => r.role === role && !onSheet.has(norm(r.name))).map(r => { hasRumor = true; return rumLine(t.i, r); }));
+      if (!joins.length && !(LU && [...LU.values()].includes(role))) main += capList(rumIn[t.i].filter(r => r.role === role && !onSheet.has(norm(r.name))).map(r => { hasRumor = true; return rumLine(t.i, r); }));
+      const bench = benched.filter(p => p.role === role);
+      if (bench.length) main += `<div class="ex">also under contract, not in the announced lineup: ${bench.map(nm).join(", ")}</div>`;
       cells[role] = { st, html: main };
       return `<div class="rrow" data-s="${st}"><span class="rl">${role}</span><div>${main}</div></div>`;
     }).join("");
