@@ -215,6 +215,7 @@
       [...m.keys()].forEach(k => { if (k !== best) m.delete(k); });
     });
     const addIn = (name, ti, role, fromTi, it) => {
+      if (!name || !String(name).trim()) return;
       const h = norm(name), cand = handleIdx.get(h) || multiIdx.get(h) || [];
       const cf = confirmedTo.get(h);
       if (cf && !cf.has(canon[ti])) return;                                                                            // confirmed elsewhere: this rumour is dead
@@ -365,20 +366,22 @@
 
   function card(t) {
     const rk = rankOf(t);
-    const base = byTeam[t.i].filter(p => !leaving[t.i + "|" + norm(p.name)] || false);
+    const seenB = new Set(), base = byTeam[t.i].filter(p => !leaving[t.i + "|" + norm(p.name)]).filter(p => { const k = p.role + "|" + norm(p.name); if (seenB.has(k)) return false; seenB.add(k); return true; });   // two sources listing the same coach must show once
     const gone = byTeam[t.i].concat(coaches[t.i]).filter(p => leaving[t.i + "|" + norm(p.name)]);
     let projected = 0, set27 = 0, hasRumor = false, open = false;
     const nm = p => { const m = playerItems.get(t.i + "|" + norm(p.name)); if (m && m.length) hasRumor = true; const k = t.i + "|" + norm(p.name), aw = rumAway.get(k), ou = rumOut.get(k); if (aw || ou) hasRumor = true;
       const mark = aw ? ` <span class="rumo" title="Rumour: ${esc(T[aw.to].name)}">&rarr; ${esc(T[aw.to].name)} (rumour)</span>` : ou ? ` <span class="rumo">may leave (rumour)</span>` : "";
       return `<span class="pn" data-h="${esc(norm(p.name))}"><span class="pl">${esc(p.name)}</span>${p.ext ? '<sup title="Not from Riot\'s sheet (Leaguepedia or entered by hand)">*</sup>' : ""}${mark}${flag(m, m && m.length === 1 ? "mention" : "mentions", t.i, p.name)}</span>`; };
     const sts = [], cells = {};
+    // once Riot's sheet lists a confirmed signing, the sheet row is the record: drop the "Confirmed" line so the player isn't shown twice
+    const onSheet = new Set(base.filter(p => p.ms == null || p.ms > NOW).map(p => norm(p.name)));
     const slots = STARTERS.map(role => {
       const inRole = base.filter(p => p.role === role);
       const signed = inRole.filter(p => p.ms != null && p.ms > cut);
       const expiring = inRole.filter(p => p.ms != null && p.ms <= cut);
       const live = expiring.filter(p => p.ms > NOW), ended = expiring.filter(p => p.ms <= NOW);      // live: under contract for the coming season but not beyond the next deadline
       const noDate = inRole.filter(p => p.ms == null);
-      const joins = incoming[t.i].filter(x => x.role === role);
+      const joins = incoming[t.i].filter(x => x.role === role && !onSheet.has(norm(x.name)));
       const st = (signed.length || joins.length) ? "ok" : live.length ? "exp" : "open"; sts.push(st);
       if (signed.length || joins.length || live.length) set27++;
       let main = "";
@@ -389,26 +392,26 @@
       const rest = signed.length ? expiring : ended;
       if (rest.length && !joins.length) main += `<div class="ex">${signed.length ? "also expiring" : "contract ended"}: ${rest.map(nm).join(", ")}</div>`;   // a confirmed signing settles the slot: no expiring list or rival rumours
       if (noDate.length && !joins.length) main += `<div class="ex">no end date: ${noDate.map(nm).join(", ")}</div>`;
-      if (!joins.length) main += capList(rumIn[t.i].filter(r => r.role === role).map(r => { hasRumor = true; return rumLine(t.i, r); }));
+      if (!joins.length) main += capList(rumIn[t.i].filter(r => r.role === role && !onSheet.has(norm(r.name))).map(r => { hasRumor = true; return rumLine(t.i, r); }));
       cells[role] = { st, html: main };
       return `<div class="rrow" data-s="${st}"><span class="rl">${role}</span><div>${main}</div></div>`;
     }).join("");
     const cs = coaches[t.i].filter(p => !leaving[t.i + "|" + norm(p.name)]);
     const cSigned = cs.filter(p => p.ms != null && p.ms > cut), cExp = cs.filter(p => p.ms != null && p.ms <= cut), cNo = cs.filter(p => p.ms == null);
-    let coachMain = incoming[t.i].filter(x => x.role === "COACH").map(j => `<div><span class="pl">${esc(j.name)}</span> <span class="tagc">Confirmed</span> <span class="ex">${j.from ? "from " + esc(j.from) : ""}${j.o.url ? ` · <a href="${esc(j.o.url)}" target="_blank" rel="noopener">source</a>` : ""}</span></div>`).join("");
+    let coachMain = incoming[t.i].filter(x => x.role === "COACH" && !onSheet.has(norm(x.name))).map(j => `<div><span class="pl">${esc(j.name)}</span> <span class="tagc">Confirmed</span> <span class="ex">${j.from ? "from " + esc(j.from) : ""}${j.o.url ? ` · <a href="${esc(j.o.url)}" target="_blank" rel="noopener">source</a>` : ""}</span></div>`).join("");
     coachMain += cSigned.map(p => `<div>${nm(p)} <span class="ok">to ${esc(endYear(p))}</span></div>`).join("");
     const coachDone = incoming[t.i].some(x => x.role === "COACH");
     if (cExp.length && !coachDone) coachMain += `<div class="ex">expiring: ${cExp.map(nm).join(", ")}</div>`;
     if (cNo.length && !coachDone) coachMain += `<div class="ex">no end date: ${cNo.map(nm).join(", ")}</div>`;
-    if (!coachDone) coachMain += capList(rumIn[t.i].filter(r => r.role === "COACH").map(r => { hasRumor = true; return rumLine(t.i, r); }));
+    if (!coachDone) coachMain += capList(rumIn[t.i].filter(r => r.role === "COACH" && !onSheet.has(norm(r.name))).map(r => { hasRumor = true; return rumLine(t.i, r); }));
     if (!coachMain) coachMain = `<div class="ex">${hasCoachData[t.reg] ? "none listed" : "not in this region's sheet"}</div>`;
     cells.COACH = { st: "", html: coachMain };
     const coachHtml = `<div class="rrow"><span class="rl">COACH</span><div>${coachMain}</div></div>`;
     const slotRumoured = new Set(rumIn[t.i].filter(r => STARTERS.includes(r.role) || r.role === "COACH").map(r => norm(r.name)));
-    const rumOther = rumIn[t.i].filter(r => !STARTERS.includes(r.role) && r.role !== "COACH" && !slotRumoured.has(norm(r.name)));
+    const rumOther = rumIn[t.i].filter(r => !STARTERS.includes(r.role) && r.role !== "COACH" && !slotRumoured.has(norm(r.name)) && !onSheet.has(norm(r.name)));
     rumOther.forEach(() => { hasRumor = true; });
     const rumOtherHtml = rumOther.length ? `<div class="rrow"><span class="rl">Rumour</span><div>${capList(rumOther.map(r => rumLine(t.i, r, false)))}</div></div>` : "";
-    const newSigned = incoming[t.i].filter(x => !STARTERS.includes(x.role) && x.role !== "COACH");
+    const newSigned = incoming[t.i].filter(x => !STARTERS.includes(x.role) && x.role !== "COACH" && !onSheet.has(norm(x.name)));
     const newHtml = newSigned.length ? `<div class="rrow"><span class="rl">SIGNED</span><div>${newSigned.map(j => `<div><span class="pl">${esc(j.name)}</span> <span class="tagc">Confirmed</span> <span class="ex">${j.from ? "from " + esc(j.from) : "role not listed"}${j.o.url ? ` · <a href="${esc(j.o.url)}" target="_blank" rel="noopener">source</a>` : ""}</span></div>`).join("")}</div></div>` : "";
     const subs = base.filter(p => !STARTERS.includes(p.role));
     const subHtml = subs.length ? `<div class="rrow"><span class="rl">OTHER</span><div class="ex">${subs.map(p => esc(p.name) + (p.ms != null ? (p.ms > cut ? ` (to ${esc(endYear(p))})` : " (expiring)") : "")).join(", ")}</div></div>` : "";

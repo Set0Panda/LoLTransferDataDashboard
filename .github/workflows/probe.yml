@@ -10,4 +10,4 @@ jobs:
       - env:
           LEAGUEPEDIA_USER: ${{ secrets.LEAGUEPEDIA_USER }}
           LEAGUEPEDIA_PASS: ${{ secrets.LEAGUEPEDIA_PASS }}
-        run: python scripts/lineup_sync.py --dry --probe
+        run: python scripts/lineup_sync.py --dry --probe-players

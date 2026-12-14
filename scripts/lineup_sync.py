@@ -53,6 +53,13 @@ def main():
     if not ok:
         print("lineup_sync: login failed, keeping existing file:", json.dumps(r)[:300]); return
     mine = our_teams()
+    if "--probe-players" in sys.argv:
+        for tm in ["Team Vitality", "Fnatic", "GIANTX", "SK Gaming", "Shifters", "Natus Vincere", "Gen.G", "Hanwha Life Esports"]:
+            j = call({"action": "cargoquery", "tables": "Players", "fields": "ID,Team,Role,IsRetired,IsSubstitute,IsTrainee,Residency",
+                      "where": f"Team='{tm}'", "limit": 30})
+            print("PLAYERS", tm, json.dumps([x["title"] for x in j.get("cargoquery", [])], ensure_ascii=False)[:900] if "cargoquery" in j else json.dumps(j)[:300])
+            time.sleep(2)
+        return
     events, off = [], 0
     while True:
         j = call({"action": "cargoquery", "tables": "RosterChanges", "fields": "Date_Sort,Player,Direction,Team,Role",
